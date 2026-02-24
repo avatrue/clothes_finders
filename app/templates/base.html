@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ title or "Clothes Finders" }}</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div>
+        <h1>Clothes Finders</h1>
+        <p>마켓 모니터링 콘솔</p>
+      </div>
+      <form action="/crawl/now" method="post">
+        <button type="submit" class="btn primary">지금 크롤링</button>
+      </form>
+    </header>
+    <main>
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>

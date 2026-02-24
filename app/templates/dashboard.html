@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+{% block content %}
+{% if notice %}
+<section class="panel notice-panel">
+  <p>{{ notice }}</p>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>카카오 알림</h2>
+  {% if kakao_status.enabled %}
+  <div class="kakao-box">
+    <p>
+      상태:
+      <strong>{{ '연결됨' if kakao_status.connected else '미연결' }}</strong>
+      {% if kakao_status.last_sent_at %}
+      · 마지막 발송 {{ fmt_dt(parse_iso(kakao_status.last_sent_at)) }}
+      {% endif %}
+    </p>
+    {% if kakao_status.last_error %}
+    <p class="error-text">최근 오류: {{ kakao_status.last_error }}</p>
+    {% endif %}
+    <div class="kakao-actions">
+      {% if not kakao_status.connected %}
+      <a href="/kakao/connect" class="btn primary">카카오 연결</a>
+      {% else %}
+      <form action="/notifications/kakao/send-now" method="post" class="inline">
+        <button type="submit" class="btn primary">지금 요약 전송</button>
+      </form>
+      <a href="/kakao/connect" class="btn">다시 연결</a>
+      {% endif %}
+    </div>
+    <form action="/notifications/kakao/sources" method="post" class="kakao-source-form">
+      <p class="mini">카카오 발송 대상 소스</p>
+      <div class="source-filter">
+        {% for source in kakao_status.available_sources %}
+        <label class="check-pill">
+          <input type="checkbox" name="source" value="{{ source }}" {% if source in kakao_status.enabled_sources %}checked{% endif %} />
+          <span>{{ source }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <button type="submit" class="btn">카카오 소스 저장</button>
+    </form>
+  </div>
+  {% else %}
+  <p>KAKAO_REST_API_KEY / KAKAO_REDIRECT_URI가 설정되지 않았습니다.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>소스 필터</h2>
+  <form method="get" action="/" class="source-filter">
+    {% for source in all_sources %}
+    {% set counts = source_event_counts.get(source, {'new': 0, 'price_drop': 0, 'sold_change': 0, 'sold_current': 0, 'total': 0}) %}
+    <label class="check-pill">
+      <input type="checkbox" name="source" value="{{ source }}" {% if source in selected_sources %}checked{% endif %} />
+      <span>{{ source }}</span>
+      <small>NEW {{ counts.new }} / DROP {{ counts.price_drop }} / SOLD {{ counts.sold_current }}</small>
+    </label>
+    {% endfor %}
+    <button type="submit" class="btn primary">필터 적용</button>
+    <a href="/" class="btn secondary-link">전체 보기</a>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>운영 상태</h2>
+  <div class="stats-grid">
+    <div class="stat">
+      <span class="label">스케줄러</span>
+      <span class="value {{ 'ok' if scheduler_running else 'bad' }}">{{ 'RUNNING' if scheduler_running else 'STOPPED' }}</span>
+    </div>
+    <div class="stat">
+      <span class="label">크롤링 주기</span>
+      <span class="value">{{ poll_interval_minutes }}분</span>
+    </div>
+    <div class="stat">
+      <span class="label">활성 워치</span>
+      <span class="value">{{ watches | selectattr('enabled') | list | length }}</span>
+    </div>
+    <div class="stat">
+      <span class="label">표시 시간대</span>
+      <span class="value">{{ display_timezone }}</span>
+    </div>
+  </div>
+  <p class="qa">QA: {{ qa_checks | join(' · ') }}</p>
+</section>
+
+<section class="panel">
+  <h2>신규 등록 피드 (NEW)</h2>
+  <div class="source-grid">
+    {% for panel in new_panels %}
+    <article class="source-panel">
+      <div class="panel-head">
+        <h3>{{ panel.source }}</h3>
+        <small>{{ panel.total_items }}건 · {{ panel.page }}/{{ panel.total_pages }}p</small>
+      </div>
+      {% if panel.rows %}
+      <div class="feed">
+        {% for event, listing, watch in panel.rows %}
+        <article class="feed-item">
+          {% if listing.image_url %}
+          <img src="{{ listing.image_url }}" alt="{{ listing.title }}" loading="lazy" />
+          {% else %}
+          <div class="thumb-empty">NO IMG</div>
+          {% endif %}
+          <div>
+            <div class="line1">
+              <span class="badge new">NEW</span>
+              <span class="tag">{{ watch.name }}</span>
+            </div>
+            <a href="{{ listing.item_url }}" target="_blank" rel="noopener">{{ listing.title }}</a>
+            <div class="price-line">{{ event.new_price if event.new_price is not none else listing.last_price }} {{ listing.currency }}</div>
+            <small>상태: {{ '품절' if listing.is_sold_out else '판매중' }}</small>
+            <small>업데이트: {{ fmt_dt(listing.listed_at) }} ({{ fmt_rel(listing.listed_at) }})</small>
+            <small>감지: {{ fmt_dt(event.created_at) }} ({{ fmt_rel(event.created_at) }})</small>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty">해당 페이지에 항목이 없습니다.</p>
+      {% endif %}
+      <div class="pager">
+        <a href="{{ panel.prev_url }}" class="btn {% if not panel.has_prev %}disabled{% endif %}">이전</a>
+        <a href="{{ panel.next_url }}" class="btn {% if not panel.has_next %}disabled{% endif %}">다음</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>가격 하락 피드 (PRICE_DROP)</h2>
+  <div class="source-grid">
+    {% for panel in drop_panels %}
+    <article class="source-panel">
+      <div class="panel-head">
+        <h3>{{ panel.source }}</h3>
+        <small>{{ panel.total_items }}건 · {{ panel.page }}/{{ panel.total_pages }}p</small>
+      </div>
+      {% if panel.rows %}
+      <div class="feed">
+        {% for event, listing, watch in panel.rows %}
+        <article class="feed-item">
+          {% if listing.image_url %}
+          <img src="{{ listing.image_url }}" alt="{{ listing.title }}" loading="lazy" />
+          {% else %}
+          <div class="thumb-empty">NO IMG</div>
+          {% endif %}
+          <div>
+            <div class="line1">
+              <span class="badge price_drop">PRICE_DROP</span>
+              <span class="tag">{{ watch.name }}</span>
+            </div>
+            <a href="{{ listing.item_url }}" target="_blank" rel="noopener">{{ listing.title }}</a>
+            <div class="price-line">{{ event.old_price }} → {{ event.new_price }} {{ listing.currency }}</div>
+            <small>상태: {{ '품절' if listing.is_sold_out else '판매중' }}</small>
+            <small>업데이트: {{ fmt_dt(listing.listed_at) }} ({{ fmt_rel(listing.listed_at) }})</small>
+            <small>감지: {{ fmt_dt(event.created_at) }} ({{ fmt_rel(event.created_at) }})</small>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty">해당 페이지에 항목이 없습니다.</p>
+      {% endif %}
+      <div class="pager">
+        <a href="{{ panel.prev_url }}" class="btn {% if not panel.has_prev %}disabled{% endif %}">이전</a>
+        <a href="{{ panel.next_url }}" class="btn {% if not panel.has_next %}disabled{% endif %}">다음</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>품절 변화 피드 (SOLD_OUT / RESTOCK)</h2>
+  <div class="source-grid">
+    {% for panel in sold_panels %}
+    <article class="source-panel">
+      <div class="panel-head">
+        <h3>{{ panel.source }}</h3>
+        <small>{{ panel.total_items }}건 · {{ panel.page }}/{{ panel.total_pages }}p</small>
+      </div>
+      {% if panel.rows %}
+      <div class="feed">
+        {% for event, listing, watch in panel.rows %}
+        <article class="feed-item">
+          {% if listing.image_url %}
+          <img src="{{ listing.image_url }}" alt="{{ listing.title }}" loading="lazy" />
+          {% else %}
+          <div class="thumb-empty">NO IMG</div>
+          {% endif %}
+          <div>
+            <div class="line1">
+              <span class="badge {{ 'sold_out' if event.event_type == 'SOLD_OUT' else 'restock' }}">
+                {{ event.event_type }}
+              </span>
+              <span class="tag">{{ watch.name }}</span>
+            </div>
+            <a href="{{ listing.item_url }}" target="_blank" rel="noopener">{{ listing.title }}</a>
+            <div class="price-line">{{ listing.last_price }} {{ listing.currency }}</div>
+            <small>상태: {{ '품절' if listing.is_sold_out else '판매중' }}</small>
+            <small>업데이트: {{ fmt_dt(listing.listed_at) }} ({{ fmt_rel(listing.listed_at) }})</small>
+            <small>감지: {{ fmt_dt(event.created_at) }} ({{ fmt_rel(event.created_at) }})</small>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty">해당 페이지에 항목이 없습니다.</p>
+      {% endif %}
+      <div class="pager">
+        <a href="{{ panel.prev_url }}" class="btn {% if not panel.has_prev %}disabled{% endif %}">이전</a>
+        <a href="{{ panel.next_url }}" class="btn {% if not panel.has_next %}disabled{% endif %}">다음</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>워치 관리</h2>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>소스</th>
+        <th>이름 / 쿼리 / URL</th>
+        <th>활성</th>
+        <th>최근 상태</th>
+        <th>액션</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for watch in watches %}
+      {% set run = runs_by_watch.get(watch.id) %}
+      <tr>
+        <td><span class="tag">{{ watch.source }}</span></td>
+        <td>
+          <form action="/watches/{{ watch.id }}/update" method="post" class="watch-form">
+            <input name="name" value="{{ watch.name }}" required />
+            <input name="query" value="{{ watch.query }}" required />
+            <input name="search_url" value="{{ watch.search_url or '' }}" placeholder="(optional)" />
+            <input type="number" name="poll_interval_minutes" min="1" value="{{ watch.poll_interval_minutes }}" title="크롤링 주기(분)" required />
+            <label><input type="checkbox" name="enabled" {% if watch.enabled %}checked{% endif %} />활성</label>
+            <button type="submit" class="btn">저장</button>
+          </form>
+        </td>
+        <td>{{ 'ON' if watch.enabled else 'OFF' }}</td>
+        <td>
+          {% if run %}
+          <span class="run {{ run.status }}">{{ run.status }}</span>
+          <small>{{ fmt_dt(run.started_at) }}</small>
+          {% if run.error_message %}<small class="error-text">{{ run.error_message }}</small>{% endif %}
+          {% else %}
+          <span class="run none">-</span>
+          {% endif %}
+        </td>
+        <td>
+          <form action="/watches/{{ watch.id }}/run" method="post" class="inline"><button class="btn" type="submit">단일 실행</button></form>
+          <form action="/watches/{{ watch.id }}/delete" method="post" class="inline" onsubmit="return confirm('이 워치를 삭제할까요?')"><button class="btn danger" type="submit">삭제</button></form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>워치 추가</h3>
+  <form action="/watches/create" method="post" class="create-form">
+    <select name="source" required>
+      {% for source in all_sources %}
+      <option value="{{ source }}">{{ source }}</option>
+      {% endfor %}
+    </select>
+    <input name="name" placeholder="표시 이름" required />
+    <input name="query" placeholder="브랜드/키워드" required />
+    <input name="search_url" placeholder="검색 URL (선택)" />
+    <input type="number" name="poll_interval_minutes" min="1" value="{{ default_watch_interval_minutes }}" title="크롤링 주기(분)" required />
+    <label><input type="checkbox" name="enabled" checked />활성</label>
+    <button type="submit" class="btn primary">추가</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>최근 실행 로그</h2>
+  <table class="table">
+    <thead><tr><th>시작</th><th>소스</th><th>상태</th><th>fetched</th><th>new</th><th>drops</th><th>에러</th></tr></thead>
+    <tbody>
+      {% for run in latest_runs[:60] %}
+      <tr>
+        <td>{{ fmt_dt(run.started_at) }}</td>
+        <td>{{ run.source }}</td>
+        <td><span class="run {{ run.status }}">{{ run.status }}</span></td>
+        <td>{{ run.items_fetched }}</td>
+        <td>{{ run.new_items }}</td>
+        <td>{{ run.price_drops }}</td>
+        <td class="error-text">{{ run.error_message or '' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

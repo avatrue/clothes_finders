@@ -1,0 +1,8 @@
+fastapi==0.116.1
+uvicorn[standard]==0.35.0
+sqlalchemy==2.0.46
+jinja2==3.1.5
+apscheduler==3.10.4
+python-multipart==0.0.20
+beautifulsoup4==4.13.3
+playwright==1.58.0
