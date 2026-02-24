@@ -45,6 +45,9 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ## AWS EC2 배포
 `docs/AWS_EC2_DEPLOY.md` 참고.
 
+## Windows 데스크탑 서버 운영
+`docs/WINDOWS_DESKTOP_SERVER_GUIDE.md` 참고.
+
 ## 환경변수
 `.env`에서 조정 가능:
 - `POLL_INTERVAL_MINUTES` (기본 `20`)
